@@ -1,34 +1,76 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { calculateWinner, getNextPlayer, isDraw } from "./gameLogic";
+import { useEffect, useMemo, useState } from "react";
+import {
+  AI_PLAYER,
+  calculateWinner,
+  chooseAiMove,
+  getNextPlayer,
+  HUMAN_PLAYER,
+  isDraw,
+} from "./gameLogic";
+
+const AI_MOVE_DELAY_MS = 450;
 
 export default function Home() {
   const [board, setBoard] = useState(Array(9).fill(null));
+  const [aiThinking, setAiThinking] = useState(false);
   const winner = useMemo(() => calculateWinner(board), [board]);
   const nextPlayer = getNextPlayer(board);
   const gameIsDraw = isDraw(board);
   const isGameOver = Boolean(winner) || gameIsDraw;
+  const isAiTurn = nextPlayer === AI_PLAYER && !isGameOver;
 
   const status = winner
-    ? `Player ${winner.player} wins!`
+    ? winner.player === HUMAN_PLAYER
+      ? "You win!"
+      : "AI wins!"
     : gameIsDraw
       ? "It's a draw!"
-      : `Player ${nextPlayer}'s turn`;
+      : isAiTurn || aiThinking
+        ? "AI is thinking..."
+        : "Your turn. You are X.";
+
+  useEffect(() => {
+    if (!isAiTurn) {
+      setAiThinking(false);
+      return;
+    }
+
+    setAiThinking(true);
+
+    const moveTimer = window.setTimeout(() => {
+      setBoard((currentBoard) => {
+        const aiMove = chooseAiMove(currentBoard);
+
+        if (aiMove === null) {
+          return currentBoard;
+        }
+
+        return currentBoard.map((cell, cellIndex) =>
+          cellIndex === aiMove ? AI_PLAYER : cell,
+        );
+      });
+      setAiThinking(false);
+    }, AI_MOVE_DELAY_MS);
+
+    return () => window.clearTimeout(moveTimer);
+  }, [isAiTurn]);
 
   function handleCellClick(index) {
-    if (board[index] || isGameOver) {
+    if (board[index] || isGameOver || isAiTurn || aiThinking) {
       return;
     }
 
     setBoard((currentBoard) =>
       currentBoard.map((cell, cellIndex) =>
-        cellIndex === index ? nextPlayer : cell,
+        cellIndex === index ? HUMAN_PLAYER : cell,
       ),
     );
   }
 
   function resetGame() {
+    setAiThinking(false);
     setBoard(Array(9).fill(null));
   }
 
@@ -38,8 +80,13 @@ export default function Home() {
         <p className="eyebrow">Simple browser game</p>
         <h1 id="game-title">Tic Tac Toe</h1>
         <p className="intro">
-          Take turns placing X and O. First player to connect three cells wins.
+          You are X. Challenge the AI as O and try to connect three cells first.
         </p>
+
+        <div className="players" aria-label="Players">
+          <span>You: {HUMAN_PLAYER}</span>
+          <span>AI: {AI_PLAYER}</span>
+        </div>
 
         <div className="status-panel" role="status" aria-live="polite">
           {status}
@@ -59,7 +106,7 @@ export default function Home() {
                 key={index}
                 aria-label={label}
                 onClick={() => handleCellClick(index)}
-                disabled={Boolean(cell) || isGameOver}
+                disabled={Boolean(cell) || isGameOver || isAiTurn || aiThinking}
               >
                 {cell}
               </button>
