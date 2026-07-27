@@ -90,7 +90,7 @@ test("AI blocks the player's immediate winning move", () => {
 test("AI does not move when it is the player's turn", () => {
   const board = [
     HUMAN_PLAYER,
-    null,
+    AI_PLAYER,
     null,
     null,
     null,
