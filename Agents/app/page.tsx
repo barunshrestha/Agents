@@ -23,7 +23,7 @@ const initialStatus: StatusState = {
 };
 
 export default function DailyCalendarPage() {
-  const [selectedDate, setSelectedDate] = useState("");
+  const [selectedDate, setSelectedDate] = useState(getTodayInputValue);
   const [entries, setEntries] = useState<CalendarEntry[]>([]);
   const [title, setTitle] = useState("");
   const [entryType, setEntryType] = useState<CalendarEntryType>("event");
@@ -33,66 +33,70 @@ export default function DailyCalendarPage() {
   });
 
   useEffect(() => {
-    setSelectedDate(getTodayInputValue());
-  }, []);
-
-  useEffect(() => {
     if (!selectedDate) {
       return;
     }
 
-    setStatus({ type: "loading", message: "Loading this day's items..." });
+    let isCurrentDate = true;
+    const loadTimer = window.setTimeout(() => {
+      try {
+        const storedEntries = window.localStorage.getItem(
+          buildStorageKey(selectedDate),
+        );
+        const parsedEntries = storedEntries
+          ? (JSON.parse(storedEntries) as CalendarEntry[])
+          : [];
 
-    try {
-      const storedEntries = window.localStorage.getItem(
-        buildStorageKey(selectedDate),
-      );
-      const parsedEntries = storedEntries
-        ? (JSON.parse(storedEntries) as CalendarEntry[])
-        : [];
+        if (!isCurrentDate) {
+          return;
+        }
 
-      setEntries(sortCalendarEntries(parsedEntries));
-      setStatus(
-        parsedEntries.length
-          ? {
-              type: "success",
-              message: `Loaded ${parsedEntries.length} item${
-                parsedEntries.length === 1 ? "" : "s"
-              } for this day.`,
-            }
-          : initialStatus,
-      );
-    } catch {
-      setEntries([]);
-      setStatus({
-        type: "error",
-        message: "We could not load this day's saved items.",
-      });
-    }
+        setEntries(sortCalendarEntries(parsedEntries));
+        setStatus(
+          parsedEntries.length
+            ? {
+                type: "success",
+                message: `Loaded ${parsedEntries.length} item${
+                  parsedEntries.length === 1 ? "" : "s"
+                } for this day.`,
+              }
+            : initialStatus,
+        );
+      } catch {
+        if (!isCurrentDate) {
+          return;
+        }
+
+        setEntries([]);
+        setStatus({
+          type: "error",
+          message: "We could not load this day's saved items.",
+        });
+      }
+    }, 0);
+
+    return () => {
+      isCurrentDate = false;
+      window.clearTimeout(loadTimer);
+    };
   }, [selectedDate]);
-
-  useEffect(() => {
-    if (!selectedDate) {
-      return;
-    }
-
-    try {
-      window.localStorage.setItem(
-        buildStorageKey(selectedDate),
-        JSON.stringify(entries),
-      );
-    } catch {
-      setStatus({
-        type: "error",
-        message: "We could not save your latest calendar change.",
-      });
-    }
-  }, [entries, selectedDate]);
 
   const completedCount = useMemo(
     () => entries.filter((entry) => entry.completed).length,
     [entries],
   );
+
+  const persistEntries = (date: string, nextEntries: CalendarEntry[]) => {
+    window.localStorage.setItem(
+      buildStorageKey(date),
+      JSON.stringify(nextEntries),
+    );
+  };
+
+  const handleDateChange = (date: string) => {
+    setSelectedDate(date);
+    setStatus({ type: "loading", message: "Loading this day's items..." });
+  };
 
   const handleAddEntry = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -112,9 +116,10 @@ export default function DailyCalendarPage() {
         type: entryType,
       });
 
-      setEntries((currentEntries) =>
-        sortCalendarEntries([...currentEntries, newEntry]),
-      );
+      const nextEntries = sortCalendarEntries([...entries, newEntry]);
+
+      persistEntries(selectedDate, nextEntries);
+      setEntries(nextEntries);
       setTitle("");
       setEntryType("event");
       setStatus({
@@ -133,13 +138,21 @@ export default function DailyCalendarPage() {
   };
 
   const handleToggleEntry = (entryId: string) => {
-    setEntries((currentEntries) =>
-      toggleCalendarEntry(currentEntries, entryId),
-    );
-    setStatus({
-      type: "success",
-      message: "Completion status updated.",
-    });
+    try {
+      const nextEntries = toggleCalendarEntry(entries, entryId);
+
+      persistEntries(selectedDate, nextEntries);
+      setEntries(nextEntries);
+      setStatus({
+        type: "success",
+        message: "Completion status updated.",
+      });
+    } catch {
+      setStatus({
+        type: "error",
+        message: "We could not save your latest calendar change.",
+      });
+    }
   };
 
   return (
@@ -160,7 +173,7 @@ export default function DailyCalendarPage() {
             id="calendar-date"
             type="date"
             value={selectedDate}
-            onChange={(event) => setSelectedDate(event.target.value)}
+            onChange={(event) => handleDateChange(event.target.value)}
           />
         </div>
 
